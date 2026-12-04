@@ -25,7 +25,7 @@ def analyze(description, context="", graduation="2027-06", returning=False):
     grad = year, month
     fields = {k: [] for k in ("graduation", "enrollment", "returnToSchool", "required", "preferred", "citizenship", "clearance", "internshipDates")}
     flags = {"yes": [], "no": [], "unclear": []}
-    preferred = False
+    preferred = required = False
     context = context.lower()
     for line in description.lower().splitlines():
         if re.search(r"internship (?:will )?(?:runs?|begins?|starts?|ends?)|(?:internship|program) dates", line):
@@ -39,14 +39,20 @@ def analyze(description, context="", graduation="2027-06", returning=False):
         s = q.lower().replace("’", "'")
         if re.fullmatch(r"(preferred|desired)( qualifications| skills| requirements)?[: ]*", s):
             preferred = True
+            required = False
             continue
         if re.fullmatch(r"(required|minimum|basic|essential)( qualifications| skills| requirements)?[: ]*|requirements:?", s):
             preferred = False
+            required = True
             continue
         if re.match(r"^(responsibilities|benefits|about us)\b", s):
             preferred = False
+            required = False
         pref = preferred or bool(re.search(r"\bpreferred\b|nice to have|not required|optional", s))
-        fields["preferred" if pref else "required"].append(q)
+        if pref:
+            fields["preferred"].append(q)
+        elif required or re.search(r"\bmust\b|\brequired\b|minimum qualifications", s):
+            fields["required"].append(q)
         returning_rule = re.search(r"return(?:ing)? to (?:undergraduate )?(?:school|college|university|studies)|semester .*remaining after", s)
         enrolled = re.search(r"enroll|pursuing|student", s)
         graduating = re.search(r"graduat|class of", s)
@@ -103,6 +109,8 @@ def analyze(description, context="", graduation="2027-06", returning=False):
             verdict = "no"
         elif graduating or enrolled:
             verdict = "unclear" if not re.search(r"at (?:the )?time of application|when applying", s) else None
+        if verdict == "no" and re.search(r"\bunless\b|\bexception\b|\bmay (?:graduate|return|qualify)|encouraged|for example|\bor (?:have|hold|be|currently|recent|equivalent)", s):
+            verdict = "unclear"
         if verdict:
             flags[verdict].append(q)
     if not description.strip():
@@ -116,6 +124,6 @@ def analyze(description, context="", graduation="2027-06", returning=False):
     elif flags["yes"]:
         status, confidence, why, quotes = "Eligible", "High", "The stated academic timing fits the graduation profile.", flags["yes"]
     else:
-        status, confidence, why, quotes = "Likely Eligible", "Moderate", "No disqualifying academic timing requirement was found in the employer description.", (fields["preferred"] or fields["enrollment"] or fields["required"])[:1]
+        status, confidence, why, quotes = "Likely Eligible", "Moderate", "No disqualifying academic timing requirement was found in the employer description.", (fields["enrollment"] or fields["graduation"] or fields["returnToSchool"])[:2]
     return dict(status=status, confidence=confidence, explanation=why, quotes=quotes[:4], analyzed=now(), **fields)
 

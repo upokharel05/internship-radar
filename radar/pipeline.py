@@ -15,7 +15,7 @@ from .sources import SIMPLIFY, fetch_intern, parse_simplify, stable
 
 STATE = Path("data/state.json")
 FEED = Path("public/data/jobs.json")
-VERSION = "2"
+VERSION = "3"
 
 
 def save(path, obj):
@@ -163,7 +163,7 @@ def run(batch):
     returning = os.getenv("RETURNING_AFTER_SUMMER", "false").lower() == "true"
     profile = stable(VERSION + graduation + str(returning))
     due = [j for j in jobs.values() if any(s["active"] for s in j["sources"].values()) and
-           (j.get("dirty") or clock-j["checked"] >= (86400 if j.get("error") else 7*86400) or (j.get("description") and j.get("profile") != profile))]
+           (j.get("dirty") or clock-j["checked"] >= (86400 if j.get("error") or j.get("aiRetry") else 7*86400) or (j.get("description") and j.get("profile") != profile))]
     due.sort(key=lambda j: (j.get("dirty", False), j.get("changed","") if j.get("dirty") else "", j["posted"] if j.get("dirty") else "", -j["checked"]), reverse=True)
     # Reserve some capacity for rechecks even while the initial queue is large.
     aging = sorted((j for j in due if j["checked"] and not j.get("dirty")), key=lambda j:j["checked"])[:batch//5]

@@ -81,7 +81,10 @@ def recover_overlap(client, listing, jobs, browser=False):
             candidates.append(other)
     if len(candidates) == 1:
         other = candidates[0]
-        details = extract(client, other.get("application") or other["url"], browser)
+        try:
+            details = extract(client, other.get("application") or other["url"], browser)
+        except Closed:
+            raise AccessError("Potential employer match could not be confirmed")
         normalize = lambda s: " ".join(re.findall(r"[a-z0-9]+", s.lower()))
         employer = normalize(details["description"])
         sentences = {normalize(s) for s in plain(detail.get("description", "")).splitlines()}

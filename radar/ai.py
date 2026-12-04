@@ -2,6 +2,7 @@
 import json
 import os
 import re
+from datetime import datetime, timezone
 import requests
 
 
@@ -13,11 +14,12 @@ class Gemini:
         self.token = os.getenv("GOOGLE_ACCESS_TOKEN", "")
         self.limit = min(100, max(0, int(os.getenv("DAILY_AI_LIMIT") or 0)))
         self.blocked = False
+        self.day = ledger.get("day", datetime.now(timezone.utc).date().isoformat())
 
     def refine(self, result, description, context, graduation, returning):
         if result["status"] != "Needs Review" or not self.key or not self.token or self.blocked:
             return False
-        if self.ledger["count"] >= self.limit:
+        if self.ledger["count"] >= self.limit or datetime.now(timezone.utc).date().isoformat() != self.day:
             return False
         headers = {"Authorization": "Bearer " + self.token}
         try:
