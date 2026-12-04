@@ -1,0 +1,90 @@
+name: Internship Radar
+on:
+  schedule:
+    - cron: '17 */2 * * *'
+  workflow_dispatch:
+concurrency:
+  group: internship-radar
+  cancel-in-progress: false
+permissions: {}
+jobs:
+  refresh:
+    if: github.event.repository.visibility == 'public' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      BATCH_SIZE: ${{ vars.BATCH_SIZE || '40' }}
+      DAILY_AI_LIMIT: ${{ vars.DAILY_AI_LIMIT || '0' }}
+      GRADUATION_MONTH: ${{ vars.GRADUATION_MONTH || '2027-06' }}
+      RETURNING_AFTER_SUMMER: ${{ vars.RETURNING_AFTER_SUMMER || 'false' }}
+      RADAR_BROWSER: ${{ vars.RADAR_BROWSER || '1' }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash-lite' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: pip install -r requirements.txt
+      - if: env.RADAR_BROWSER == '1'
+        run: pip install -r requirements-browser.txt && python -m playwright install --with-deps chromium
+      - run: python -m pytest -q
+      - run: npm ci && npm test
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - id: google
+        if: vars.GOOGLE_PROVIDER != '' && vars.GOOGLE_SERVICE_ACCOUNT != '' && env.DAILY_AI_LIMIT != '0'
+        continue-on-error: true
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GOOGLE_PROVIDER }}
+          service_account: ${{ vars.GOOGLE_SERVICE_ACCOUNT }}
+          token_format: access_token
+          create_credentials_file: false
+      - name: Reserve daily Gemini calls
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: |
+          python -m radar.budget
+          if test -f data/quota.json; then
+            git add data/quota.json
+            if ! git diff --cached --quiet; then git commit -m "Reserve daily analysis capacity" && git push; fi
+          fi
+      - name: Refresh sources and employer evidence
+        id: scrape
+        continue-on-error: true
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+        run: python -m radar.pipeline
+      - name: Save snapshot
+        run: |
+          git add data public/data
+          if ! git diff --cached --quiet; then git commit -m "Refresh internship listings" && git push; fi
+      - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+          retention-days: 1
+      - if: steps.scrape.outcome == 'failure'
+        run: exit 1
+  deploy:
+    needs: refresh
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+

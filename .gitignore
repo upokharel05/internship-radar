@@ -1,0 +1,10 @@
+.venv/
+.inspection/
+node_modules/
+dist/
+.env
+__pycache__/
+.pytest_cache/
+*.tmp
+.env.local
+data/.writer.lock
